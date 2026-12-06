@@ -14,9 +14,10 @@
 
 namespace {
 
-/// 与第一批的 QVBoxLayout 取值一致，使新旧两种实现的性能数据可以直接对比。
-constexpr int contentMargin = 16;
-constexpr int cellSpacing = 6;
+/// 单元格之间的空隙。第一批测量用 6，数据已记在 INSTRUCTIONS.md。
+/// 收到 4：格子之间还分得开，不再靠空隙做出「松」的感觉。
+/// 内容边距是 NotebookView::contentMargin，标题与单元格列共用。
+constexpr int cellSpacing = 4;
 
 /// 可见区域之外多物化几个单元格，使快速滚动的边缘不出现空白。
 constexpr int overscanCells = 2;
@@ -102,6 +103,9 @@ void NotebookView::insertCell(int index, CellType type) {
     const int at = std::clamp(index, 0, cellCount());
     insertCellAt(at, type);
     m_currentIndex = at;
+    // 新建的格子是选中，不是编辑。阶段 1 没有可输入的编辑器，
+    // 一插入就进入编辑外观会让人以为已经能打字。
+    m_editing = false;
     rebuildAfterStructureChange(at);
     scrollToCurrent();
 }
@@ -117,6 +121,8 @@ void NotebookView::removeCell(int index) {
     m_cells.removeAt(index);
     // 当前位置保持不动，使连续删除能一直删下去；删掉末尾时退到新的末尾。
     m_currentIndex = std::min(index, cellCount() - 1);
+    // 停在原处的是另一个单元格，编辑外观不能跟着序号留下来。
+    m_editing = false;
     rebuildAfterStructureChange(index);
     scrollToCurrent();
 }
@@ -152,6 +158,7 @@ void NotebookView::clearCells() {
     m_live.clear();
     m_cells.clear();
     m_currentIndex = -1;
+    m_editing = false;
     updateCanvasSize();
     Q_EMIT currentIndexChanged(m_currentIndex);
     Q_EMIT cellCountChanged(0);
@@ -185,11 +192,35 @@ void NotebookView::setCurrentIndex(int index) {
         return;
     }
     m_currentIndex = next;
+    // 编辑外观属于原来的那个单元格，不跟着序号走。
+    m_editing = false;
     // 选中态只是外观变化，不影响几何，因此不需要重排。
-    for (auto it = m_live.cbegin(); it != m_live.cend(); ++it) {
-        it.value()->setCurrent(it.key() == m_currentIndex);
-    }
+    applyLiveVisualStates();
     Q_EMIT currentIndexChanged(m_currentIndex);
+}
+
+void NotebookView::setEditing(bool editing) {
+    if (m_currentIndex < 0) {
+        editing = false;
+    }
+    if (m_editing == editing) {
+        return;
+    }
+    m_editing = editing;
+    applyLiveVisualStates();
+}
+
+CellVisualState NotebookView::visualStateFor(int index) const {
+    if (index != m_currentIndex) {
+        return CellVisualState::Normal;
+    }
+    return m_editing ? CellVisualState::Editing : CellVisualState::Selected;
+}
+
+void NotebookView::applyLiveVisualStates() {
+    for (auto it = m_live.cbegin(); it != m_live.cend(); ++it) {
+        it.value()->setVisualState(visualStateFor(it.key()));
+    }
 }
 
 void NotebookView::scrollToCurrent() {
@@ -253,8 +284,27 @@ int NotebookView::cellIndexAt(int documentY) const {
 }
 
 void NotebookView::keyPressEvent(QKeyEvent* event) {
-    // 这里只管在单元格之间移动当前位置。增删和排序由窗口上的 QAction 承担，
-    // 因为它们还要出现在菜单里。
+    // 编辑状态先占住导航键。方向键留给阶段 3 的文本光标——现在就让出去，
+    // 否则一切换状态就无法停在这个单元格上看见它。Esc 回到选中后再移动。
+    if (m_editing) {
+        switch (event->key()) {
+        case Qt::Key_Escape:
+            setEditing(false);
+            return;
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+        case Qt::Key_Home:
+        case Qt::Key_End:
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            return;
+        default:
+            break;
+        }
+    }
+
+    // 这里只管在单元格之间移动当前位置，以及进入编辑外观。
+    // 增删和排序由窗口上的 QAction 承担，因为它们还要出现在菜单里。
     switch (event->key()) {
     case Qt::Key_Up:
         stepCurrent(-1);
@@ -269,6 +319,12 @@ void NotebookView::keyPressEvent(QKeyEvent* event) {
     case Qt::Key_End:
         setCurrentIndex(cellCount() - 1);
         scrollToCurrent();
+        return;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        if (m_currentIndex >= 0) {
+            setEditing(true);
+        }
         return;
     default:
         break;
@@ -340,8 +396,8 @@ void NotebookView::updateVisibleCells() {
             widget = acquireWidget();
             widget->setCell(cell.type, cell.text, m_wrapping);
         }
-        // 复用来的 widget 可能带着上一个单元格的选中态，每次都要显式设定。
-        widget->setCurrent(index == m_currentIndex);
+        // 复用来的 widget 可能带着上一个单元格的外观，每次都要显式设定。
+        widget->setVisualState(visualStateFor(index));
         const QRect slot(contentMargin, cell.top, width, cell.height);
         if (widget->geometry() != slot) {
             widget->setGeometry(slot);
@@ -378,6 +434,20 @@ bool NotebookView::viewportEvent(QEvent* event) {
         // 因此点击在这里统一处理，不必给每个单元格装事件过滤器。
         handleViewportPress(static_cast<QMouseEvent*>(event)->position().toPoint());
         break;
+    case QEvent::MouseButtonDblClick: {
+        // 双击进入编辑外观。单击只选中，和 Enter / Esc 的分工一致：
+        // 点一下是在文档里定位，再确认一次才进入编辑。
+        const auto* mouse = static_cast<const QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            const int index =
+                cellIndexAt(mouse->position().toPoint().y() + verticalScrollBar()->value());
+            if (index >= 0) {
+                setCurrentIndex(index);
+                setEditing(true);
+            }
+        }
+        break;
+    }
     default:
         break;
     }

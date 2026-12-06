@@ -4,8 +4,10 @@
 
 #include <QList>
 #include <QMainWindow>
+#include <QString>
 
 class NotebookView;
+class QLabel;
 class QMenu;
 
 class MainWindow : public QMainWindow {
@@ -34,8 +36,13 @@ private:
     /// 这里要先经过未保存提示。
     void newNotebook();
     void showAbout();
+    /// 把 m_documentTitle 写到窗口标题和内容区顶部。空标题当成「未命名」。
+    void refreshDocumentTitle();
 
     NotebookView* m_view;
+    QLabel* m_titleLabel = nullptr;
+    /// 当前文档标题。阶段 1 没有打开与保存，启动和新建都是未保存的「未命名」。
+    QString m_documentTitle;
     QAction* m_deleteAction = nullptr;
     QAction* m_moveUpAction = nullptr;
     QAction* m_moveDownAction = nullptr;

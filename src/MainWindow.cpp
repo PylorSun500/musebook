@@ -4,29 +4,50 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QFont>
 #include <QKeySequence>
+#include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QScrollBar>
-#include <QStatusBar>
+#include <QVBoxLayout>
+#include <QWidget>
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_view(new NotebookView(this)) {
-    setWindowTitle(tr("Musebook"));
+MainWindow::MainWindow(QWidget* parent)
+    : QMainWindow(parent), m_view(new NotebookView(this)), m_titleLabel(new QLabel(this)) {
     resize(1100, 780);
 
-    setCentralWidget(m_view);
+    // 标题是文档内容的第一行，不是工具栏：一行字，没有底色和边框，
+    // 与单元格列左对齐。窗口标题再写一遍，给任务切换和系统标题栏用。
+    // 笔记视图自己不用 QLayout；这一层只有标题和视图两个控件。
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+
+    m_titleLabel->setTextInteractionFlags(Qt::NoTextInteraction);
+    QFont titleFont = m_titleLabel->font();
+    titleFont.setBold(true);
+    m_titleLabel->setFont(titleFont);
+    m_titleLabel->setContentsMargins(NotebookView::contentMargin, 6, NotebookView::contentMargin,
+                                     2);
+
+    layout->addWidget(m_titleLabel);
+    layout->addWidget(m_view, 1);
+    setCentralWidget(page);
+
     // 先建操作再建菜单：菜单项直接引用这些 QAction，不重复定义任何操作，
     // 因此快捷键、启用状态在菜单和键盘两条路径上天然一致。
     createCellActions();
     createMenus();
-
-    // 文档标题属于第二批后续任务。
-    statusBar();
+    refreshDocumentTitle();
 
     connect(m_view, &NotebookView::currentIndexChanged, this, &MainWindow::updateActionStates);
     connect(m_view, &NotebookView::cellCountChanged, this, &MainWindow::updateActionStates);
     updateActionStates();
+    // 方向键和 Enter 由视图处理，窗口打开时焦点就要在它上面。
+    m_view->setFocus();
 }
 
 QAction* MainWindow::addCellAction(CellType type, const QString& text,
@@ -144,9 +165,21 @@ void MainWindow::createHelpMenu() {
 }
 
 void MainWindow::newNotebook() {
+    // 阶段 2 才会有文件名。新建和启动一样，都是还没保存的「未命名」。
+    m_documentTitle = tr("未命名");
+    refreshDocumentTitle();
     m_view->clearCells();
     // 留一个空白单元格，而不是一个空笔记：没有单元格时界面上无处落手。
     m_view->insertCell(0, CellType::Text);
+    m_view->setFocus();
+}
+
+void MainWindow::refreshDocumentTitle() {
+    if (m_documentTitle.isEmpty()) {
+        m_documentTitle = tr("未命名");
+    }
+    m_titleLabel->setText(m_documentTitle);
+    setWindowTitle(tr("%1 — %2").arg(m_documentTitle, QApplication::applicationName()));
 }
 
 void MainWindow::showAbout() {
