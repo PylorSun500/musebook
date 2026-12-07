@@ -4,7 +4,7 @@
 
 目标平台：macOS、Windows。开发计划见 [INSTRUCTIONS.md](INSTRUCTIONS.md)。
 
-当前进度：阶段 1（界面骨架）已完成。下一阶段是 1.5，乐谱库纵向切片与选型。
+当前进度：阶段 1.5 的乐谱库切片已在 Linux 上跑通。初步选择 Lomse。结论和实测数字在 [INSTRUCTIONS.md](INSTRUCTIONS.md) 的「实测结论」。macOS 上还没有验证这两个库。
 
 ## 环境要求
 
@@ -42,6 +42,26 @@ set QT_ROOT_DIR=C:\Qt\6.12.0\msvc2022_64
 cmake --preset windows-debug
 cmake --build --preset windows-debug
 ```
+
+## 乐谱库切片
+
+阶段 1.5 的验证程序是 `musebook-score-probe`，和笔记窗口分开，默认不编译，因此 Windows CI 仍只检查主程序。
+
+Linux 上：
+
+```sh
+cmake --preset linux-score-probe
+cmake --build --preset linux-score-probe --target musebook-score-probe
+./build/linux-score-probe/score-probe/musebook-score-probe
+```
+
+这会下载并编译 Lomse master `2067a01` 和 Verovio `version-6.4.1`（`fbe8f46`）。本机还需要 FreeType、libpng、zlib、fontconfig，以及用来显示 Verovio SVG 的 `rsvg-convert`（Debian/Ubuntu 包 `librsvg2-bin`）。Qt 需要 Widgets 和 Svg。
+
+如果 `c++` 不是可用的 GCC（本机的 `/usr/bin/c++` 指向缺 libstdc++ 的 Clang），配置时加上 `CXX=/usr/bin/g++`。
+
+`--report-only` 把耗时打到标准输出后退出。`--dump 目录` 写出预览图、SVG 和报告。
+
+主程序不加这个选项时的构建方式不变。`linux-release` 只编笔记程序。
 
 ## IDE
 
@@ -95,4 +115,4 @@ Qt Creator 会自动读取 `.clang-format`。
 
 [MIT](LICENSE)。
 
-依赖的第三方组件：Qt 6（LGPLv3 / GPLv2）。阶段 1.5 会在 Lomse（MIT）与 Verovio（LGPLv3）之间选定乐谱库。
+依赖的第三方组件：Qt 6（LGPLv3 / GPLv2）。乐谱库切片还用 Lomse（MIT）和 Verovio（LGPLv3），初步选择是 Lomse，还没写进主程序。

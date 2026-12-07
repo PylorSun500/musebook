@@ -42,4 +42,14 @@ else()
     )
 endif()
 
+# 阶段 1.5 的乐谱库切片默认关闭。Windows CI 只做主程序的编译检查，
+# 不下载、不编译 Lomse 和 Verovio。
+option(MUSEBOOK_SCORE_PROBE
+    "构建阶段 1.5 的乐谱库切片。会下载并编译 Lomse 与 Verovio。"
+    OFF)
+
 add_subdirectory(src)
+
+if(MUSEBOOK_SCORE_PROBE)
+    add_subdirectory(score-probe)
+endif()
