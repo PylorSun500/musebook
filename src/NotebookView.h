@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CellType.h"
+#include "PlaceholderCellWidget.h"
 
 #include <QHash>
 #include <QList>
@@ -8,7 +9,6 @@
 #include <QString>
 
 class CellCanvas;
-class PlaceholderCellWidget;
 
 /// 单元格的垂直滚动容器。
 ///
@@ -56,6 +56,10 @@ public:
 
     /// 当前已物化的 widget 数量。虚拟化是否生效看这个数字，而不是单元格总数。
     int liveWidgetCount() const { return static_cast<int>(m_live.size()); }
+
+    /// 单元格列与窗口内容边缘的距离。文档标题与这一列左对齐，避免两套缩进。
+    /// 第一批测量用的是 16，那组数据已经记在 INSTRUCTIONS.md，这里按紧凑间距收过。
+    static constexpr int contentMargin = 8;
 
     /// index 处单元格在文档坐标系中的顶边。越界时返回 -1。
     int cellTop(int index) const;
@@ -110,6 +114,11 @@ private:
     /// 把布局宽度对齐到当前 viewport 宽度，必要时重排。
     void syncLayoutWidth();
     void updateCanvasSize();
+    /// 进入或离开编辑状态。没有当前单元格时只能离开。不改变几何。
+    void setEditing(bool editing);
+    CellVisualState visualStateFor(int index) const;
+    /// 把已物化 widget 的外观对齐到当前的选中 / 编辑状态。
+    void applyLiveVisualStates();
     PlaceholderCellWidget* acquireWidget();
     void releaseWidget(PlaceholderCellWidget* widget);
 
@@ -125,6 +134,10 @@ private:
     /// 当前高度是按哪个宽度算出来的。-1 表示还没算过。
     int m_layoutWidth = -1;
     int m_currentIndex = -1;
+    /// 当前单元格是否处于编辑外观。没有当前单元格时一定为 false。
+    /// 阶段 1 不在这个状态里放真正的编辑器，但按键归属先按编辑器来：
+    /// 方向键留给以后的文本光标，Esc 才回到选中。
+    bool m_editing = false;
     /// 下一个要分配的创建序号。它只增不减，因此标签上的数字在插删后保持稳定，
     /// 肉眼就能看出某个单元格有没有真的移动过。
     int m_nextSerial = 0;

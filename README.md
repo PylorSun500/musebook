@@ -4,7 +4,7 @@
 
 目标平台：macOS、Windows。开发计划见 [INSTRUCTIONS.md](INSTRUCTIONS.md)。
 
-当前进度：阶段 1，界面骨架。
+当前进度：阶段 1（界面骨架）已完成。下一阶段是 1.5，乐谱库纵向切片与选型。
 
 ## 环境要求
 
@@ -61,7 +61,7 @@ cmake --build --preset windows-debug
 
 性能测量的结论记录在 [INSTRUCTIONS.md](INSTRUCTIONS.md) 的阶段 1 一节。`NotebookView` 因此不使用 `QLayout`：单元格高度在不创建 widget 的情况下算出，真实 widget 只为可见区间创建并复用。改动它之前请先读那一节，特别是「结构变化与虚拟化的关系」——插删与排序有几条不写出来就会踩的约束。
 
-快捷键见 [INSTRUCTIONS.md](INSTRUCTIONS.md) 的快捷键一览。
+快捷键见 [INSTRUCTIONS.md](INSTRUCTIONS.md) 的快捷键一览。未保存的新文档标题是「未命名」。单元格有普通、选中、编辑三种外观。
 
 ## 代码格式
 

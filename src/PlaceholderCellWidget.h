@@ -8,6 +8,14 @@
 class QFontMetrics;
 class QLabel;
 
+/// 单元格的三种视觉状态。只影响绘制，不改变尺寸：
+/// 边框和色条都画在内边距里，切换状态不会让虚拟化重算高度。
+enum class CellVisualState {
+    Normal,
+    Selected,
+    Editing,
+};
+
 /// 占位单元格的文本内容。
 ///
 /// 内容由视图生成并保存，不由 widget 持有：不可见的单元格没有 widget，
@@ -38,9 +46,10 @@ public:
     /// 固定高度的占位单元格会低估布局开销，所以测量必须覆盖换行这一路。
     void setCell(CellType type, const QString& text, bool wrapping);
 
-    /// 当前单元格的视觉状态。这里只做到「能看出选中的是哪一个」，
-    /// 三种状态的最终样式属于第二批中专门的视觉状态任务。
-    void setCurrent(bool current);
+    /// 普通、选中、编辑。复用过来的 widget 会带着上一个单元格的状态，
+    /// 调用方每次物化都要显式设定。
+    void setVisualState(CellVisualState state);
+    CellVisualState visualState() const { return m_state; }
 
     CellType cellType() const { return m_type; }
     /// 当前显示的文本。复用 widget 时它必须与所装单元格一致。
@@ -51,6 +60,6 @@ protected:
 
 private:
     CellType m_type = CellType::Text;
-    bool m_current = false;
+    CellVisualState m_state = CellVisualState::Normal;
     QLabel* m_label;
 };
