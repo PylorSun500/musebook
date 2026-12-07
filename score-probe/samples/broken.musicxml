@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <work>
+    <work-title>损坏的片段</work-title>
+  </work>
+  <part-list>
+    <score-part id="P1">
+      <part-name>坏掉了
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <note id="broken">
+        <pitch>
+          <step>C</step>

@@ -318,17 +318,17 @@ Qt 通过 `QPlatformMenuBar` / `QPlatformMenu` / `QPlatformMenuItem` 三个 QPA 
 
 ### 共同任务
 
-- [ ] 手写一个 MusicXML 文件，内容为两到四小节的单声部片段。
-- [ ] 分别用两个库将其渲染并在窗口中显示。
-- [ ] 记录渲染耗时、字体依赖、缩放质量和失败表现。
-- [ ] 确认各自在 macOS、Qt 6 与 C++20 下的编译情况。
+- [x] 手写一个 MusicXML 文件，内容为两到四小节的单声部片段。`score-probe/samples/scale-fragment.musicxml`：四小节、八分音符、一个升号、末尾四分休止，标题「音阶练习」。
+- [x] 分别用两个库将其渲染并在窗口中显示。独立程序 `musebook-score-probe`，不进入 `NotebookView`。
+- [x] 记录渲染耗时、字体依赖、缩放质量和失败表现。数字见下方「实测结论」。
+- [x] 确认各自在 Qt 6 与 C++20 下的编译情况。在 Linux 上完成（Ubuntu 24.04、GCC 13.3、Qt 6.4.2，RelWithDebInfo）。没有在 macOS 上验证。
 
 ### Lomse 专项任务
 
-- [ ] 检查 master 分支近期是否有提交，而不是只看 release 页面。
-- [ ] 评估编辑接口的实际可用性与文档完整程度。
-- [ ] 评估其播放能力能否满足谱例试听需求。
-- [ ] 确认将其渲染输出接入 Qt 窗口的方式。
+- [x] 检查 master 分支近期是否有提交，而不是只看 release 页面。
+- [x] 评估编辑接口的实际可用性与文档完整程度。
+- [x] 评估其播放能力能否满足谱例试听需求。
+- [x] 确认将其渲染输出接入 Qt 窗口的方式。
 
 最新发布版本为 0.30.0，日期为 2022 年 9 月，版本号仍处于 0.x，意味着接口未承诺稳定。三年多没有新版本发布，因此活跃度和工具链兼容性必须亲自确认，这是本阶段最重要的未知项。
 
@@ -336,7 +336,7 @@ Lomse 不绑定特定 GUI 框架，它将渲染结果绘制到内存位图上，
 
 ### Verovio 专项任务
 
-- [ ] 检查输出 SVG 中的元素是否带有可回溯到源文件的标识。
+- [x] 检查输出 SVG 中的元素是否带有可回溯到源文件的标识。
 
 如果要实现点击谱面选中音符这类编辑交互，渲染输出必须能映射回源文件中的具体元素。Verovio 的 SVG 保留了这类对应关系，但需要亲自确认它在本项目的使用方式下够用。
 
@@ -351,6 +351,46 @@ Lomse 不绑定特定 GUI 框架，它将渲染结果绘制到内存位图上，
 同时产出一个初步选型结论，以及渲染链路上的真实问题清单。
 
 这些结论会直接影响阶段 2 中 ScoreCell 的数据结构设计和阶段 5 的方案范围，因此必须先于阶段 2 完成。
+
+### 实测结论（Linux）
+
+验证代码在 `score-probe/`，用 `cmake --preset linux-score-probe` 构建，默认不参与主程序和 Windows CI。测的是同一份四小节 MusicXML，一次 RelWithDebInfo 运行。macOS 没有测。
+
+**初步选择 Lomse。** 它在 C++20 下编过（168 个翻译单元都是 `-std=c++20`，没有为它降标准），窗口里能看出五线谱、谱号、拍号、连音、升号和休止符，插入命令和撤销可用，播放回调也覆盖了全部 30 个音。这就是当初想靠它省掉「从零写编辑器」的那条路。Verovio 的渲染和标识映射同样成立，留作退路，不在这一步排除。
+
+Lomse，源码钉在 master `2067a01`（2024-10-22，「Acknowledge color attribute in MusicXML」）。发布页仍是 2022-09 的 0.30.0，版本头文件也没改，所以库报告自己是 `0.30.0-nogit`。从那天到这次验证，master 上没有新提交。
+
+| | 载入 | 首次绘制 | 热绘制（5 次，最小 / 中位） | 200% 重绘 |
+|---|---|---|---|---|
+| Lomse | 0.86 ms | 10.35 ms | 0.91 / 0.92 ms | 8.94 ms |
+| Verovio | 3.50 ms | 1.77 ms | 0.76 / 0.82 ms | 1.08 ms |
+
+Lomse 自己的计时把这 10 ms 拆成建模型约 8 ms、绘制约 0–1 ms，分辨率是整数毫秒。位图是 `k_pix_format_rgba32`，直接灌进 `QImage::Format_RGBA8888`，96 ppi，视图 `k_view_single_system`。100% 裁掉灰边后是 1036×267，200% 是 2059×522。放大必须重画；把 100% 的位图交给 Qt 做平滑放大，边缘会糊。
+
+编辑：头文件里的命令类和示例是齐的（`exec_command`、`CmdInsertStaffObj`、撤销）。光标一开始不在乐谱里，这时调用插入会在空的 `ScoreCursor` 上崩溃。先 `to_start` / `move_next` 走到乐谱再 `enter_element`，插入一个四分休止符，撤销和重做都可用。文档就是这些头文件，例子大多是 wxWidgets，不是 Qt。
+
+播放：`ScorePlayer` 在 2400 BPM 下 451 ms 内对 30 个音各回调一次 `note_on`（音高从 60 起，和 C4 八分音符上行一致）。库不带合成器，宿主要实现 `MidiServerBase`；`load_score` 还要一个 `PlayerGui`，无界面时用它自带的 `PlayerNoGui`。短谱例试听这条链路是通的，声音本身还得自己接。
+
+字体：源码树里有 `Bravura.otf`、Liberation 和 `wqy-zenhei.ttc`，并打开了 fontconfig。但这份 MusicXML 的标题写在 `work-title` 里，导入器没有对应的分析器（`work` 和 `movement-title` 都被 `get_optional` 跳过），所以谱面上没有「音阶练习」。中文能不能画出来，这次没看到。
+
+失败：文件不存在时仍返回 presenter，日志是 `File was not found`，窗口是一整块灰底。损坏的 XML 报 `Start-end tags mismatch`，窗口留下一条没有音符的空谱。两种都不是干净的失败返回。
+
+Verovio 钉在发布标签 `version-6.4.1`（`fbe8f46`，2026-11-03）。`develop` 在验证当天仍有提交。它的 `get_git_commit.sh` 会从解压目录一直向上找到外层 git 仓库；切片的 CMake 在配置后把版本后缀改写成 `-fbe8f46`，避免报成 musebook 的提交号。编译关掉了 Humdrum、ABC、PAE、GABC，MusicXML 和实验性编辑代码留着。
+
+SVG 标识：35 个源 id（音符、小节、休止符）全部出现在 `<g id="...">` 上。`GetMEI()` 里有 `xml:id="n1"`。`GetElementAttr("n1")` 给出八分音符、C4；`n18` 给出 F4。谱号、调号、拍号源文件没写 id，SVG 仍生成了 `clef` / `keySig` / `meterSig` 的 id。不存在的 id 返回空对象。`svgHtml5` 为真时，同一标识改写到 `data-id`。点击选中要读的就是这个 id。`GetTimeForElement("n1")` 是 0 ms。
+
+Qt 6.4 的 `QSvgRenderer` 画不了这份 SVG：乐谱在内层 `<svg>` 里，符头是 `<use xlink:href="#E0A4-…">`，外层文字还有 `font-size="0px"`。窗口改用 `rsvg-convert` 光栅化，五线谱、谱号、标题「音阶练习」和声部名「钢琴」都在。文字字体写成 `Times, serif`，中文是光栅化时由系统字体补上的，Verovio 自己不带中文字体。`RenderToMIDI()` 0.11 ms，解码后 30 个 note-on，是 MIDI 文件不是播放器。头文件里的 `Edit()` 标明 experimental、不要依赖，这次没有调用。
+
+缩放：200% 重排版是 4600×606，把同一份 100% SVG 只放大、不再排版，尺寸相同，边缘仍然清楚。这是后面导出时矢量预览比位图省事的原因。
+
+失败：不存在的文件 `LoadFile` 返回 false，窗口用红字写出来。损坏的 XML 仍然返回成功，画出一条几乎空白的细条（着墨 2.17%），没有错误码。
+
+这些会进阶段 2 的 ScoreCell：
+
+1. 若用 Lomse 编辑，改的是它的内部模型，不是原文 MusicXML。源文件和预览要分开存，编辑结果怎么写回 MusicXML 还没验证。
+2. Lomse 预览是位图，打印或放大要按目标分辨率重画。Verovio 的 SVG 可以直接放大。
+3. 点击回源这件事 Verovio 已经具备：MusicXML 的 `id` 会进 SVG。Lomse 这次没有做命中测试。
+4. 短谱例试听两条路都能拿出 30 个音。Lomse 是按拍回调，Verovio 是一份 MIDI。都没有合成器。
 
 ---
 
